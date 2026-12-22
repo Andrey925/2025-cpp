@@ -225,6 +225,98 @@ void test_duplicate_keys() {
     expect_syntax_error(R"({"a":{"x":1,"x":2}})", 1, 13);
 }
 
+std::string normalize(const std::string& input) {
+    reader r;
+    writer w;
+
+    return w.dump(r.parse(input));
+}
+
+void test_variant_numbers() {
+    check(normalize("25.0") == "25", "Variant A number format");
+}
+
+void test_negative_zero() {
+    check(normalize("-0") == "-0", "Negative zero must be preserved");
+}
+
+void test_unicode_column() {
+    expect_syntax_error(R"(["Я",])", 1, 6);
+}
+
+void test_normalization() {
+    check(normalize("2.50e1") == "25", "Exponent normalization");
+}
+
+void test_key_order() {
+    check(normalize(R"({"z":1,"a":2})") == R"({"z":1,"a":2})", "Insertion order must be preserved");
+}
+
+void test_slash_escape() {
+    check(normalize(R"("\/")") == R"("/")", "Slash must not be escaped");
+}
+
+void test_orphan_surrogate() {
+    expect_syntax_error(R"("\uD83D")", 1, 2);
+}
+
+void test_overflow() {
+    expect_syntax_error("1e400", 1, 1);
+}
+
+void test_variant_comments() {
+    check(normalize("[1,// comment\n2]") == "[1,2]", "Comments must be allowed");
+
+    expect_syntax_error("[1,]", 1, 4);
+}
+
+void test_table_depth() {
+    reader r({2});
+
+    auto value = r.parse(R"({"a":{"b":1}})");
+
+    check(value["a"]["b"].as_number() == 1.0, "Valid table depth");
+
+    try {
+        r.parse(R"({"a":{"b":{"c":1}}})");
+    } catch (const syntax_error& e) {
+        check(e.where() == position{1, 11}, "Invalid table depth position");
+        return;
+    }
+
+    throw std::runtime_error("Expected depth error");
+}
+
+void test_golden_examples() {
+    check(normalize("null") == "null", "g1");
+
+    check(normalize("true") == "true", "g2");
+
+    check(normalize("[]") == "[]", "g3 list");
+    check(normalize("{}") == "{}", "g3 table");
+
+    reader r;
+    writer pretty({true, 2});
+
+    auto value = r.parse(R"({"a":[1,2],"b":null})");
+
+    const std::string expected = "{\n"
+                                 "  \"a\": [\n"
+                                 "    1,\n"
+                                 "    2\n"
+                                 "  ],\n"
+                                 "  \"b\": null\n"
+                                 "}\n";
+
+    check(pretty.dump(value) == expected, "g4");
+
+    check(normalize(R"("A\n\\")") == R"("A\n\\")", "g5");
+
+    check(normalize(R"("\/")") == R"("/")", "g6");
+
+    check(normalize("-12") == "-12", "g7");
+}
+
 void run_reader_tests() {
     test_root_types();
     test_numbers();
@@ -244,4 +336,15 @@ void run_reader_tests() {
     test_trailing_data();
     test_error_message();
     test_duplicate_keys();
+    test_variant_numbers();
+    test_negative_zero();
+    test_unicode_column();
+    test_normalization();
+    test_key_order();
+    test_slash_escape();
+    test_orphan_surrogate();
+    test_overflow();
+    test_variant_comments();
+    test_table_depth();
+    test_golden_examples();
 }
