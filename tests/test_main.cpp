@@ -14,6 +14,7 @@ void run_journal_tests();
 void run_recovery_tests();
 void run_cache_tests();
 void run_model_tests();
+void run_crash_tests();
 
 int main() {
     try {
@@ -33,6 +34,9 @@ int main() {
 
         run_model_tests();
         std::cout << "Model tests passed\n";
+
+        run_crash_tests();
+        std::cout << "Crash tests passed\n";
 
         std::cout << "All tests passed\n";
 
