@@ -41,3 +41,11 @@ Binaries/
 # User files
 config.ini
 settings.json
+# CMake and CLion
+build*/
+cmake-build-*/
+.idea/
+Testing/
+
+# Old Visual Studio project
+/задача для зачета 1/
