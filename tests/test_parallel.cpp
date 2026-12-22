@@ -2,6 +2,7 @@
 #include "oracle.hpp"
 #include "parallel.hpp"
 #include "regions.hpp"
+#include "test_timeout.hpp"
 #include "test_utils.hpp"
 
 #include "wavebench/config.hpp"
@@ -85,6 +86,7 @@ TEST(test_parallel_single_thread) {
 }
 
 TEST(test_more_threads_than_regions) {
+    timeout_guard guard;
     auto cfg = parallel_config();
 
     cfg.grid_w = 32;
@@ -99,6 +101,7 @@ TEST(test_more_threads_than_regions) {
 }
 
 TEST(test_more_regions_than_threads) {
+    timeout_guard guard;
     auto cfg = parallel_config();
 
     cfg.grid_w = 37;
