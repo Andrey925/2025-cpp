@@ -147,6 +147,84 @@ void control_doc_2() {
     expect_syntax_error(input, 3, 1);
 }
 
+void test_invalid_syntax() {
+    expect_syntax_error("", 1, 1);
+    expect_syntax_error("{", 1, 2);
+    expect_syntax_error("[1,", 1, 4);
+    expect_syntax_error(R"({"a" 1})", 1, 6);
+    expect_syntax_error("[1,]", 1, 4);
+    expect_syntax_error(R"({"a":1,})", 1, 8);
+}
+
+void test_invalid_numbers() {
+    expect_syntax_error("01", 1, 1);
+    expect_syntax_error("1.", 1, 3);
+    expect_syntax_error(".5", 1, 1);
+    expect_syntax_error("1e", 1, 3);
+    expect_syntax_error("+1", 1, 1);
+    expect_syntax_error("NaN", 1, 1);
+    expect_syntax_error("Infinity", 1, 1);
+    expect_syntax_error("-", 1, 2);
+}
+
+void test_invalid_utf8() {
+    std::string inside = "\"";
+    inside += static_cast<char>(0xC3);
+
+    std::string outside;
+    outside += static_cast<char>(0xC3);
+
+    expect_syntax_error(inside, 1, 2);
+    expect_syntax_error(outside, 1, 1);
+}
+
+void test_invalid_tables() {
+    expect_syntax_error(R"({"a"})", 1, 5);
+    expect_syntax_error(R"({"a":})", 1, 6);
+    expect_syntax_error(R"({"a"::1})", 1, 6);
+    expect_syntax_error(R"({"a":{x:1}})", 1, 7);
+}
+
+void test_number_range() {
+    reader r;
+
+    expect_syntax_error("1e400", 1, 1);
+
+    check(r.parse("1e-400").as_number() == 0.0, "Underflow must produce zero");
+}
+
+void test_trailing_data() {
+    expect_syntax_error("true false", 1, 6);
+    expect_syntax_error("123abc", 1, 4);
+    expect_syntax_error("[] {}", 1, 4);
+    expect_syntax_error("null\n42", 2, 1);
+}
+
+void test_error_message() {
+    reader r;
+
+    try {
+        r.parse("[1,\n]");
+    } catch (const syntax_error& e) {
+        check(e.where().line == 2, "Incorrect error line");
+
+        check(e.where().column == 1, "Incorrect error column");
+
+        std::string message = e.what();
+
+        check(message.starts_with("ЖИ-1: строка 2, столбец 1: "), "Incorrect error prefix");
+
+        return;
+    }
+
+    throw std::runtime_error("Expected syntax error");
+}
+void test_duplicate_keys() {
+    expect_syntax_error(R"({"a":1,"a":2,"b":3})", 1, 8);
+
+    expect_syntax_error(R"({"a":{"x":1,"x":2}})", 1, 13);
+}
+
 void run_reader_tests() {
     test_root_types();
     test_numbers();
@@ -158,4 +236,12 @@ void run_reader_tests() {
     test_whitespace();
     control_doc_1();
     control_doc_2();
+    test_invalid_syntax();
+    test_invalid_numbers();
+    test_number_range();
+    test_invalid_utf8();
+    test_invalid_tables();
+    test_trailing_data();
+    test_error_message();
+    test_duplicate_keys();
 }
