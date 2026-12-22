@@ -12,6 +12,7 @@ void run_checksum_tests();
 void run_logger_tests();
 void run_journal_tests();
 void run_recovery_tests();
+void run_cache_tests();
 
 int main() {
     try {
@@ -25,6 +26,9 @@ int main() {
 
         run_recovery_tests();
         std::cout << "Recovery tests passed\n";
+
+        run_cache_tests();
+        std::cout << "Cache tests passed\n";
 
         std::cout << "All tests passed\n";
 

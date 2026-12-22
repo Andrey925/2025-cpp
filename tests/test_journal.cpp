@@ -5,6 +5,7 @@
 #include <fstream>
 #include <iterator>
 #include <string>
+#include <type_traits>
 #include <vector>
 
 using namespace lablog;
@@ -106,10 +107,47 @@ void control_seq_2() {
 
     check(!reopened.read("t1"), "Deleted key restored");
 }
+void test_io_error() {
+    temp_directory dir;
 
+    const auto path = dir.path() / "blocked";
+
+    {
+        std::ofstream file(path);
+        file << "This is a file";
+        check(file.good(), "Cannot prepare test");
+    }
+
+    try {
+        logger db(path / "database");
+    } catch (const io_error& e) {
+        check(e.code() != 0, "Missing operating system error code");
+        return;
+    }
+
+    throw std::runtime_error("Expected io_error");
+}
+
+void test_exception_hierarchy() {
+    static_assert(std::is_base_of_v<lablog::error, io_error>);
+
+    static_assert(std::is_base_of_v<lablog::error, corrupt_error>);
+
+    static_assert(std::is_base_of_v<corrupt_error, unknown_version>);
+
+    static_assert(std::is_base_of_v<std::exception, lablog::error>);
+
+    try {
+        throw unknown_version("Unknown version", 4);
+    } catch (const lablog::error& e) {
+        check(std::string(e.what()) == "Unknown version", "Exception message mismatch");
+    }
+}
 void run_journal_tests() {
     test_checksum_vectors();
     test_unknown_version();
     control_seq_1();
     control_seq_2();
+    test_io_error();
+    test_exception_hierarchy();
 }
