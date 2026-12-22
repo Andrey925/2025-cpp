@@ -102,6 +102,217 @@ class parser {
         }
     }
 
+    static bool digit(char c) {
+        return c >= '0' && c <= '9';
+    }
+
+    void digits() {
+        if (!digit(peek())) {
+            fail("Ожидалась цифра");
+        }
+
+        do {
+            advance();
+        } while (digit(peek()));
+    }
+
+    node number() {
+        auto start = pos;
+        auto first = offset;
+
+        bool negative = accept('-');
+        auto whole = offset;
+
+        if (accept('0')) {
+            if (digit(peek())) {
+                throw syntax_error(start, "Недопустимый ведущий ноль");
+            }
+        } else {
+            digits();
+        }
+
+        auto point = offset;
+
+        if (accept('.')) {
+            digits();
+        }
+
+        auto mantissa_end = offset;
+        long long exponent = 0;
+
+        if (accept('e') || accept('E')) {
+            bool minus = accept('-');
+
+            if (!minus) {
+                accept('+');
+            }
+
+            if (!digit(peek())) {
+                fail("Ожидалась цифра экспоненты");
+            }
+
+            while (digit(peek())) {
+                if (exponent < static_cast<long long>(input.size()) + 400) {
+                    exponent = exponent * 10 + (peek() - '0');
+                }
+                advance();
+            }
+
+            if (minus) {
+                exponent = -exponent;
+            }
+        }
+
+        double value = 0.0;
+
+        auto begin = input.data() + first;
+        auto finish = input.data() + offset;
+
+        auto result = std::from_chars(begin, finish, value);
+
+        if (result.ec == std::errc::result_out_of_range) {
+            auto significant = whole;
+
+            while (significant < mantissa_end &&
+                   (input[significant] == '0' || input[significant] == '.')) {
+                ++significant;
+            }
+
+            auto order = exponent + static_cast<long long>(point) -
+                         static_cast<long long>(significant) - (significant < point ? 1 : 0);
+
+            if (significant != mantissa_end && order >= 0) {
+                throw syntax_error(start, "Число вне диапазона");
+            }
+
+            value = negative ? -0.0 : 0.0;
+
+        } else if (result.ec != std::errc{} || result.ptr != finish) {
+            throw syntax_error(start, "Неверный формат числа");
+        }
+
+        if (std::abs(value) < 2.2e-308) {
+            value = std::copysign(0.0, value);
+        }
+
+        return node(value);
+    }
+
+    static void encode(std::string& text, unsigned cp) {
+        if (cp < 128) {
+            text += static_cast<char>(cp);
+            return;
+        }
+
+        unsigned extra = cp < 2048 ? 1 : cp < 65536 ? 2 : 3;
+
+        unsigned prefix = extra == 1 ? 0xc0 : extra == 2 ? 0xe0 : 0xf0;
+
+        text += static_cast<char>(prefix | (cp >> (6U * extra)));
+
+        while (extra > 0) {
+            --extra;
+
+            text += static_cast<char>(0x80U | ((cp >> (6U * extra)) & 63U));
+        }
+    }
+
+    unsigned hex4() {
+        unsigned value = 0;
+
+        for (int i = 0; i < 4; ++i) {
+            char c = peek();
+
+            value *= 16;
+
+            if (digit(c)) {
+                value += c - '0';
+            } else if (c >= 'a' && c <= 'f') {
+                value += c - 'a' + 10;
+            } else if (c >= 'A' && c <= 'F') {
+                value += c - 'A' + 10;
+            } else {
+                fail("Ожидалась шестнадцатеричная цифра");
+            }
+
+            advance();
+        }
+
+        return value;
+    }
+
+    void escape(std::string& text) {
+        position start = pos;
+
+        advance();
+
+        if (end()) {
+            fail("Ожидался код экранирования");
+        }
+
+        constexpr std::string_view names = "\"\\/bfnrt";
+        constexpr std::string_view values = "\"\\/\b\f\n\r\t";
+
+        auto i = names.find(peek());
+
+        if (i != std::string_view::npos) {
+            text += values[i];
+            advance();
+            return;
+        }
+
+        if (!accept('u')) {
+            throw syntax_error(start, "Недопустимое экранирование");
+        }
+
+        unsigned cp = hex4();
+
+        if (cp >= 0xd800 && cp <= 0xdfff) {
+            if (cp >= 0xdc00 || !accept('\\') || !accept('u')) {
+                throw syntax_error(start, "Одиночный суррогат");
+            }
+
+            unsigned low = hex4();
+
+            if (low < 0xdc00 || low > 0xdfff) {
+                throw syntax_error(start, "Неверная суррогатная пара");
+            }
+
+            cp = 0x10000 + (cp - 0xd800) * 1024 + (low - 0xdc00);
+        }
+
+        encode(text, cp);
+    }
+
+    std::string quoted() {
+        if (!accept('"')) {
+            fail("Ожидалась открывающая кавычка");
+        }
+
+        std::string text;
+
+        while (!accept('"')) {
+            if (end()) {
+                fail("Незакрытая строка");
+            }
+
+            if (static_cast<unsigned char>(peek()) < 32) {
+                fail("Недопустимый управляющий символ");
+            }
+
+            if (peek() == '\\') {
+                escape(text);
+            } else {
+                auto first = offset;
+                advance();
+
+                text.append(input.substr(first, offset - first));
+            }
+        }
+
+        return text;
+    }
+
     node parse_value() {
         space();
 
@@ -118,7 +329,14 @@ class parser {
             literal("false");
             return node(false);
 
+        case '"':
+            return node(quoted());
+
         default:
+            if (peek() == '-' || digit(peek())) {
+                return number();
+            }
+
             fail("Ожидалось значение");
         }
     }
