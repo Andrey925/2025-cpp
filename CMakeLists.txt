@@ -21,7 +21,9 @@ endif()
 
 add_library(jilog STATIC
         src/error.cpp
+        src/node.cpp
         include/jilog/error.hpp
+        include/jilog/node.hpp
 )
 
 target_include_directories(jilog PUBLIC
