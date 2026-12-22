@@ -1,6 +1,7 @@
 #include "lablog/journal.hpp"
 #include "lablog/checksum.hpp"
 
+#include <algorithm>
 #include <cerrno>
 #include <fcntl.h>
 #include <limits>
@@ -91,6 +92,8 @@ journal::journal(const std::filesystem::path& path) {
             auto header = file_header();
             write_all(header);
             sync();
+        } else {
+            validate_header();
         }
     } catch (...) {
         ::close(fd_);
@@ -152,5 +155,191 @@ void journal::sync() {
 void journal::append(std::span<const std::uint8_t> data) {
     write_all(data);
     sync();
+}
+std::uint32_t journal::read_uint32(std::span<const std::uint8_t> data, std::size_t& offset) {
+    if (offset > data.size() || data.size() - offset < 4) {
+        throw corrupt_error("Invalid uint32 field", offset);
+    }
+
+    std::uint32_t result = 0;
+
+    for (unsigned i = 0; i < 4; ++i) {
+        result |= static_cast<std::uint32_t>(data[offset++]) << (8U * i);
+    }
+
+    return result;
+}
+
+std::string journal::read_string(std::span<const std::uint8_t> data, std::size_t& offset) {
+    auto length = read_uint32(data, offset);
+
+    if (length > data.size() - offset) {
+        throw corrupt_error("Invalid string length", offset);
+    }
+
+    std::string result(reinterpret_cast<const char*>(data.data() + offset), length);
+
+    offset += length;
+
+    return result;
+}
+
+std::uint64_t journal::size() const {
+    struct stat info{};
+
+    if (::fstat(fd_, &info) < 0) {
+        throw io_error("Cannot get journal size", errno);
+    }
+
+    return static_cast<std::uint64_t>(info.st_size);
+}
+void journal::read_all(std::span<std::uint8_t> buffer, std::uint64_t offset) const {
+    while (!buffer.empty()) {
+        auto count = ::pread(fd_, buffer.data(), buffer.size(), static_cast<off_t>(offset));
+
+        if (count < 0) {
+            if (errno == EINTR) {
+                continue;
+            }
+
+            throw io_error("Cannot read journal", errno);
+        }
+
+        if (count == 0) {
+            throw corrupt_error("Unexpected end of file", offset);
+        }
+
+        offset += static_cast<std::uint64_t>(count);
+
+        buffer = buffer.subspan(static_cast<std::size_t>(count));
+    }
+}
+
+void journal::truncate_to(std::uint64_t offset) {
+    if (::ftruncate(fd_, static_cast<off_t>(offset)) < 0) {
+        throw io_error("Cannot truncate journal", errno);
+    }
+
+    sync();
+}
+void journal::validate_header() const {
+    if (size() < 16) {
+        throw corrupt_error("Incomplete journal header", 0);
+    }
+
+    bytes header(16);
+
+    read_all(header, 0);
+
+    if (header[0] != 'L' || header[1] != 'A' || header[2] != 'B' || header[3] != 'L') {
+        throw corrupt_error("Invalid journal signature", 0);
+    }
+
+    std::size_t offset = 4;
+
+    auto version = read_uint32(header, offset);
+
+    if (version != 1) {
+        throw unknown_version("Unsupported journal version", 4);
+    }
+
+    for (std::size_t i = 8; i < 16; ++i) {
+        if (header[i] != 0) {
+            throw corrupt_error("Invalid reserved byte", i);
+        }
+    }
+}
+std::vector<journal_entry> journal::recover() {
+    validate_header();
+
+    std::vector<journal_entry> entries;
+
+    const auto file_size = size();
+    std::uint64_t offset = 16;
+
+    while (offset < file_size) {
+        if (file_size - offset < 8) {
+            break;
+        }
+
+        bytes header(8);
+        read_all(header, offset);
+
+        std::size_t cursor = 0;
+
+        auto length = read_uint32(header, cursor);
+        auto checksum = read_uint32(header, cursor);
+
+        const std::uint64_t record_size = 8ULL + length;
+
+        const std::uint64_t padding = (8 - record_size % 8) % 8;
+
+        const std::uint64_t total = record_size + padding;
+
+        if (total > file_size - offset) {
+            break;
+        }
+
+        if (length < 5) {
+            throw corrupt_error("Invalid payload length", offset);
+        }
+
+        bytes payload(length);
+
+        read_all(payload, offset + 8);
+
+        if (fletcher32(payload) != checksum) {
+            break;
+        }
+
+        cursor = 1;
+
+        journal_entry entry;
+        entry.offset = offset;
+
+        const auto operation = payload[0];
+
+        if (operation != 0x01 && operation != 0x02) {
+            throw corrupt_error("Unknown operation", offset + 8);
+        }
+
+        try {
+            entry.key = read_string(payload, cursor);
+
+            if (operation == 0x01) {
+                entry.value = read_string(payload, cursor);
+            } else {
+                entry.value = std::nullopt;
+            }
+        } catch (const corrupt_error& e) {
+            throw corrupt_error(e.what(), offset + 8 + e.offset());
+        }
+
+        if (cursor != payload.size()) {
+            throw corrupt_error("Unexpected payload bytes", offset + 8 + cursor);
+        }
+
+        if (padding != 0) {
+            bytes pad(static_cast<std::size_t>(padding));
+
+            read_all(pad, offset + record_size);
+
+            for (std::size_t i = 0; i < pad.size(); ++i) {
+                if (pad[i] != 0) {
+                    throw corrupt_error("Invalid padding", offset + record_size + i);
+                }
+            }
+        }
+
+        entries.push_back(std::move(entry));
+
+        offset += total;
+    }
+
+    if (offset < file_size) {
+        truncate_to(offset);
+    }
+
+    return entries;
 }
 } // namespace lablog

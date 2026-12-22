@@ -14,6 +14,12 @@ namespace lablog {
 
 using bytes = std::vector<std::uint8_t>;
 
+struct journal_entry {
+    std::string key;
+    std::optional<std::string> value;
+    std::uint64_t offset = 0;
+};
+
 class journal {
   public:
     explicit journal(const std::filesystem::path& path);
@@ -33,9 +39,21 @@ class journal {
     void append(std::span<const std::uint8_t> data);
 
     void sync();
+    std::vector<journal_entry> recover();
+
+    std::uint64_t size() const;
 
   private:
     int fd_ = -1;
+    static std::uint32_t read_uint32(std::span<const std::uint8_t> data, std::size_t& offset);
+
+    static std::string read_string(std::span<const std::uint8_t> data, std::size_t& offset);
+
+    void read_all(std::span<std::uint8_t> buffer, std::uint64_t offset) const;
+
+    void truncate_to(std::uint64_t offset);
+
+    void validate_header() const;
 
     static void write_uint32(bytes& buffer, std::uint32_t value);
 
