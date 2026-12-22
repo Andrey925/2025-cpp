@@ -49,3 +49,11 @@ Testing/
 
 # Old Visual Studio project
 /задача для зачета 1/
+
+# WaveBench
+/frames/
+/build*/
+/cmake-build-*/
+/snapshot.bin
+/frame_*.bin
+/final.bin
