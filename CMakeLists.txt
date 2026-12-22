@@ -45,6 +45,8 @@ enable_testing()
 add_executable(unit_tests
         tests/test_node.cpp
         tests/test_reader.cpp
+        tests/test_fuzz.cpp
+        tests/test_oracle.cpp
 )
 
 target_link_libraries(unit_tests PRIVATE jilog)

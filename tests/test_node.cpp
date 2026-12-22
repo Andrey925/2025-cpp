@@ -90,6 +90,8 @@ void test_equality() {
 }
 
 void run_reader_tests();
+void test_fuzz();
+void test_oracle();
 
 int main() {
     try {
@@ -99,6 +101,8 @@ int main() {
         test_type_errors();
         test_equality();
         run_reader_tests();
+        test_fuzz();
+        test_oracle();
 
         std::cout << "All tests passed\n";
     } catch (const std::exception& e) {
