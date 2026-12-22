@@ -58,6 +58,8 @@ void initialize_fields(const config& cfg, field_data& previous, field_data& curr
     }
 }
 
+// Previous and current layers follow the time-step order.
+// NOLINTNEXTLINE(bugprone-easily-swappable-parameters)
 double compute_cell(const field_data& previous, const field_data& current, const config& cfg,
                     std::size_t x, std::size_t y) noexcept {
     const auto width = cfg.grid_w;

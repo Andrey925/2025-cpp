@@ -9,6 +9,8 @@ namespace wavebench::detail {
 
 namespace {
 
+// Arguments follow the order: length, partition count, boundary index.
+// NOLINTNEXTLINE(bugprone-easily-swappable-parameters)
 std::size_t split_point(std::size_t length, std::size_t parts, std::size_t index) noexcept {
     const std::size_t base = length / parts;
     const std::size_t remainder = length % parts;

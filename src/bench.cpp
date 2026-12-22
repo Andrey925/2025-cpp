@@ -141,6 +141,9 @@ bool bench::running() const {
 }
 
 void bench::save_automatic_snapshot(std::size_t step) {
+    if (!cfg_.snapshot_dir.has_value()) {
+        throw error("Snapshot directory is not configured");
+    }
     const auto file = *cfg_.snapshot_dir / frame_filename(step);
 
     write_frame(file, cfg_.grid_w, cfg_.grid_h, step, current_);
