@@ -70,7 +70,25 @@ int main() {
 
             } else if (command == "journal") {
                 std::cout << "Journal size: " << db.journal_size() << " bytes\n";
+            } else if (command == "list") {
+                for (const auto& [key, value] : db) {
+                    std::cout << key << " = " << value.value_or("DELETED") << '\n';
+                }
 
+            } else if (command == "prefix") {
+                std::string prefix;
+
+                if (!(std::cin >> prefix)) {
+                    break;
+                }
+
+                auto results = db.prefix(prefix);
+
+                for (const auto& [key, value] : results) {
+                    std::cout << key << " = " << value << '\n';
+                }
+
+                std::cout << "Found: " << results.size() << '\n';
             } else if (command == "exit") {
                 break;
 

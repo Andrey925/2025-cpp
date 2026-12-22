@@ -1,3 +1,7 @@
+#include <iterator>
+#include <memory>
+#include <utility>
+#include <vector>
 #pragma once
 
 #include "lablog/journal.hpp"
@@ -38,6 +42,42 @@ class logger {
     std::size_t size() const noexcept;
 
     std::size_t journal_size() const;
+    class iterator {
+      public:
+        using iterator_category = std::input_iterator_tag;
+        using value_type = std::pair<label_t, std::optional<value_t>>;
+        using difference_type = std::ptrdiff_t;
+        using pointer = void;
+        using reference = value_type;
+
+        iterator() = default;
+
+        iterator(const logger* owner, std::shared_ptr<const std::vector<label_t>> keys,
+                 std::size_t index);
+
+        value_type operator*() const;
+
+        iterator& operator++();
+
+        iterator operator++(int);
+
+        bool operator==(const iterator& other) const;
+
+      private:
+        const logger* owner_ = nullptr;
+
+        std::shared_ptr<const std::vector<label_t>> keys_;
+
+        std::size_t index_ = 0;
+
+        bool finished() const noexcept;
+    };
+
+    iterator begin() const;
+
+    iterator end() const;
+
+    std::vector<std::pair<label_t, value_t>> prefix(const label_t& prefix) const;
 
   private:
     std::filesystem::path directory_;
