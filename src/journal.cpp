@@ -152,10 +152,33 @@ void journal::sync() {
     }
 }
 
-void journal::append(std::span<const std::uint8_t> data) {
-    write_all(data);
-    sync();
+void journal::append(std::span<const std::uint8_t> data, failure_mode mode) {
+    const auto previous_size = size();
+
+    try {
+        if (mode == failure_mode::half_write) {
+            write_all(data.first(data.size() / 2));
+
+            throw io_error("Injected failure during write", EIO);
+        }
+
+        write_all(data);
+
+        if (mode == failure_mode::before_sync) {
+            throw io_error("Injected failure before fsync", EIO);
+        }
+
+        sync();
+
+        if (mode == failure_mode::after_sync) {
+            throw io_error("Injected failure after fsync", EIO);
+        }
+    } catch (const io_error&) {
+        truncate_to(previous_size);
+        throw;
+    }
 }
+
 std::uint32_t journal::read_uint32(std::span<const std::uint8_t> data, std::size_t& offset) {
     if (offset > data.size() || data.size() - offset < 4) {
         throw corrupt_error("Invalid uint32 field", offset);

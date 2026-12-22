@@ -20,6 +20,8 @@ using value_t = std::string;
 
 struct config {
     std::size_t ram_limit = 1024 * 1024;
+
+    failure_mode failure = failure_mode::none;
 };
 
 class logger {

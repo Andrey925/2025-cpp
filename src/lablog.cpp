@@ -86,7 +86,7 @@ std::optional<value_t> logger::record(label_t label, value_t value) {
 
     auto prepared = pending.extract(pending.begin());
 
-    journal_.append(encoded);
+    journal_.append(encoded, config_.failure);
 
     auto it = data_.find(label);
 
@@ -152,7 +152,7 @@ std::optional<value_t> logger::erase(const label_t& label) {
 
     auto encoded = journal::encode(label, std::nullopt);
 
-    journal_.append(encoded);
+    journal_.append(encoded, config_.failure);
 
     cache_remove(label);
     data_.erase(it);

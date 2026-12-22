@@ -20,6 +20,8 @@ struct journal_entry {
     std::uint64_t offset = 0;
 };
 
+enum class failure_mode { none, half_write, before_sync, after_sync };
+
 class journal {
   public:
     explicit journal(const std::filesystem::path& path);
@@ -37,7 +39,7 @@ class journal {
 
     static bytes encode(std::string_view key, std::optional<std::string_view> value);
 
-    void append(std::span<const std::uint8_t> data);
+    void append(std::span<const std::uint8_t> data, failure_mode mode = failure_mode::none);
 
     void sync();
     std::vector<journal_entry> read_summary();
