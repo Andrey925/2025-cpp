@@ -1,4 +1,5 @@
 #include <iterator>
+#include <list>
 #include <memory>
 #include <utility>
 #include <vector>
@@ -23,6 +24,11 @@ struct config {
 
 class logger {
   public:
+    std::size_t memory_used() const noexcept;
+
+    std::size_t cached_count() const noexcept;
+
+    bool is_cached(const label_t& key) const;
     explicit logger(std::filesystem::path dir, config cfg = {});
 
     logger(const logger&) = delete;
@@ -84,8 +90,16 @@ class logger {
     config config_;
     journal journal_;
 
-    std::map<label_t, value_t> data_;
+    std::map<label_t, std::uint64_t> data_;
 
+    mutable std::map<label_t, value_t> cache_;
+    mutable std::list<label_t> fifo_;
+
+    mutable std::size_t memory_used_ = 0;
+
+    void cache_insert(const label_t& key, const value_t& value) const;
+
+    void cache_remove(const label_t& key) const;
     void restore();
 
     static std::filesystem::path prepare_directory(const std::filesystem::path& dir);

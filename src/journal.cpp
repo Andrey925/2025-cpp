@@ -342,4 +342,47 @@ std::vector<journal_entry> journal::recover() {
 
     return entries;
 }
+std::string journal::read_value(std::uint64_t offset) const {
+    const auto file_size = size();
+
+    if (offset < 16 || offset > file_size || file_size - offset < 8) {
+        throw corrupt_error("Invalid record offset", offset);
+    }
+
+    bytes header(8);
+    read_all(header, offset);
+
+    std::size_t cursor = 0;
+
+    auto length = read_uint32(header, cursor);
+    auto checksum = read_uint32(header, cursor);
+
+    if (length < 9 || length > file_size - offset - 8) {
+        throw corrupt_error("Invalid record length", offset);
+    }
+
+    bytes payload(length);
+
+    read_all(payload, offset + 8);
+
+    if (fletcher32(payload) != checksum) {
+        throw corrupt_error("Checksum mismatch", offset);
+    }
+
+    if (payload[0] != 0x01) {
+        throw corrupt_error("Expected record operation", offset);
+    }
+
+    cursor = 1;
+
+    read_string(payload, cursor);
+
+    auto value = read_string(payload, cursor);
+
+    if (cursor != payload.size()) {
+        throw corrupt_error("Invalid payload", offset);
+    }
+
+    return value;
+}
 } // namespace lablog

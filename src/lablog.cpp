@@ -25,11 +25,14 @@ logger::logger(std::filesystem::path dir, config cfg)
 void logger::restore() {
     auto entries = journal_.recover();
 
-    for (auto& entry : entries) {
+    for (const auto& entry : entries) {
         if (entry.value.has_value()) {
-            data_.insert_or_assign(std::move(entry.key), std::move(*entry.value));
+            data_.insert_or_assign(entry.key, entry.offset);
+
+            cache_insert(entry.key, *entry.value);
         } else {
             data_.erase(entry.key);
+            cache_remove(entry.key);
         }
     }
 }
@@ -39,9 +42,11 @@ std::optional<value_t> logger::record(label_t label, value_t value) {
 
     auto encoded = journal::encode(label, value);
 
-    std::map<label_t, value_t> pending;
+    const auto offset = journal_.size();
 
-    pending.emplace(label, std::move(value));
+    std::map<label_t, std::uint64_t> pending;
+
+    pending.emplace(label, offset);
 
     auto prepared = pending.extract(pending.begin());
 
@@ -50,22 +55,39 @@ std::optional<value_t> logger::record(label_t label, value_t value) {
     auto it = data_.find(label);
 
     if (it != data_.end()) {
-        it->second.swap(prepared.mapped());
+        it->second = offset;
     } else {
         data_.insert(std::move(prepared));
     }
 
+    cache_remove(label);
+
+    try {
+        cache_insert(label, value);
+    } catch (const std::bad_alloc&) {
+        // Значение уже сохранено на диске.
+    }
+
     return previous;
 }
-
 std::optional<value_t> logger::read(const label_t& label) const {
+    auto cached = cache_.find(label);
+
+    if (cached != cache_.end()) {
+        return cached->second;
+    }
+
     auto it = data_.find(label);
 
     if (it == data_.end()) {
         return std::nullopt;
     }
 
-    return it->second;
+    auto value = journal_.read_value(it->second);
+
+    cache_insert(label, value);
+
+    return value;
 }
 
 std::optional<value_t> logger::erase(const label_t& label) {
@@ -75,12 +97,13 @@ std::optional<value_t> logger::erase(const label_t& label) {
         return std::nullopt;
     }
 
-    auto previous = it->second;
+    auto previous = read(label);
 
     auto encoded = journal::encode(label, std::nullopt);
 
     journal_.append(encoded);
 
+    cache_remove(label);
     data_.erase(it);
 
     return previous;
@@ -172,5 +195,57 @@ std::vector<std::pair<label_t, value_t>> logger::prefix(const label_t& prefix) c
     }
 
     return result;
+}
+void logger::cache_remove(const label_t& key) const {
+    auto it = cache_.find(key);
+
+    if (it == cache_.end()) {
+        return;
+    }
+
+    memory_used_ -= it->first.size() + it->second.size();
+
+    fifo_.remove(key);
+    cache_.erase(it);
+}
+
+void logger::cache_insert(const label_t& key, const value_t& value) const {
+    cache_remove(key);
+
+    if (config_.ram_limit == 0 || key.size() > config_.ram_limit ||
+        value.size() > config_.ram_limit - key.size()) {
+        return;
+    }
+
+    const auto required = key.size() + value.size();
+
+    while (!fifo_.empty() && required > config_.ram_limit - memory_used_) {
+        auto oldest = fifo_.front();
+
+        cache_remove(oldest);
+    }
+
+    fifo_.push_back(key);
+
+    try {
+        cache_.emplace(key, value);
+    } catch (...) {
+        fifo_.pop_back();
+        throw;
+    }
+
+    memory_used_ += required;
+}
+
+std::size_t logger::memory_used() const noexcept {
+    return memory_used_;
+}
+
+std::size_t logger::cached_count() const noexcept {
+    return cache_.size();
+}
+
+bool logger::is_cached(const label_t& key) const {
+    return cache_.contains(key);
 }
 } // namespace lablog

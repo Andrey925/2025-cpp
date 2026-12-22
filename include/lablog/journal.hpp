@@ -24,6 +24,7 @@ class journal {
   public:
     explicit journal(const std::filesystem::path& path);
 
+    std::string read_value(std::uint64_t offset) const;
     ~journal() noexcept;
 
     journal(const journal&) = delete;

@@ -89,6 +89,10 @@ int main() {
                 }
 
                 std::cout << "Found: " << results.size() << '\n';
+            } else if (command == "cache") {
+                std::cout << "Cached records: " << db.cached_count() << '\n';
+
+                std::cout << "Memory used: " << db.memory_used() << " bytes\n";
             } else if (command == "exit") {
                 break;
 
