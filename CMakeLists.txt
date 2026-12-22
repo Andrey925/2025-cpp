@@ -21,7 +21,11 @@ endif()
 
 add_library(lablog STATIC
         src/checksum.cpp
+        src/journal.cpp
+
         include/lablog/checksum.hpp
+        include/lablog/error.hpp
+        include/lablog/journal.hpp
 )
 
 target_include_directories(lablog PUBLIC
