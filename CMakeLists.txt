@@ -44,6 +44,7 @@ enable_testing()
 
 add_executable(unit_tests
         tests/test_node.cpp
+        tests/test_reader.cpp
 )
 
 target_link_libraries(unit_tests PRIVATE jilog)
@@ -53,3 +54,10 @@ target_compile_options(unit_tests PRIVATE
 )
 
 add_test(NAME unit_tests COMMAND unit_tests)
+add_executable(jilog_demo examples/demo.cpp)
+
+target_link_libraries(jilog_demo PRIVATE jilog)
+
+target_compile_options(jilog_demo PRIVATE
+        -Wall -Wextra -Wpedantic
+)

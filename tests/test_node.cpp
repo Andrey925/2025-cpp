@@ -89,6 +89,8 @@ void test_equality() {
     check(!(first == third), "Key order must affect equality");
 }
 
+void run_reader_tests();
+
 int main() {
     try {
         test_blank();
@@ -96,6 +98,7 @@ int main() {
         test_move();
         test_type_errors();
         test_equality();
+        run_reader_tests();
 
         std::cout << "All tests passed\n";
     } catch (const std::exception& e) {
