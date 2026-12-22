@@ -48,6 +48,9 @@ class logger {
     std::size_t size() const noexcept;
 
     std::size_t journal_size() const;
+    void summary();
+
+    void compact();
     class iterator {
       public:
         using iterator_category = std::input_iterator_tag;
@@ -88,10 +91,21 @@ class logger {
   private:
     std::filesystem::path directory_;
     config config_;
+    std::size_t operations_ = 0;
+
+    static constexpr std::size_t compact_threshold = 128;
+
+    void check_compaction();
     journal journal_;
 
-    std::map<label_t, std::uint64_t> data_;
+    struct location {
+        std::uint64_t offset;
+        bool from_summary;
+    };
 
+    std::map<label_t, location> data_;
+
+    std::optional<journal> summary_file_;
     mutable std::map<label_t, value_t> cache_;
     mutable std::list<label_t> fifo_;
 

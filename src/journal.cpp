@@ -249,7 +249,7 @@ void journal::validate_header() const {
         }
     }
 }
-std::vector<journal_entry> journal::recover() {
+std::vector<journal_entry> journal::recover(bool repair) {
     validate_header();
 
     std::vector<journal_entry> entries;
@@ -337,6 +337,10 @@ std::vector<journal_entry> journal::recover() {
     }
 
     if (offset < file_size) {
+        if (!repair) {
+            throw corrupt_error("Damaged summary", offset);
+        }
+
         truncate_to(offset);
     }
 
@@ -384,5 +388,25 @@ std::string journal::read_value(std::uint64_t offset) const {
     }
 
     return value;
+}
+
+void journal::reset() {
+    truncate_to(16);
+}
+
+std::vector<journal_entry> journal::read_summary() {
+    auto entries = recover(false);
+
+    for (std::size_t i = 0; i < entries.size(); ++i) {
+        if (!entries[i].value.has_value()) {
+            throw corrupt_error("Invalid summary operation", entries[i].offset);
+        }
+
+        if (i > 0 && entries[i - 1].key >= entries[i].key) {
+            throw corrupt_error("Invalid summary key order", entries[i].offset);
+        }
+    }
+
+    return entries;
 }
 } // namespace lablog

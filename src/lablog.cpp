@@ -1,6 +1,9 @@
 #include "lablog/lablog.hpp"
 
+#include <cerrno>
+#include <fcntl.h>
 #include <system_error>
+#include <unistd.h>
 #include <utility>
 
 namespace lablog {
@@ -23,11 +26,42 @@ logger::logger(std::filesystem::path dir, config cfg)
 }
 
 void logger::restore() {
+    const auto path = directory_ / "summary.bin";
+
+    std::error_code ec;
+    const bool exists = std::filesystem::exists(path, ec);
+
+    if (ec) {
+        throw io_error("Cannot inspect summary", ec.value());
+    }
+
+    if (exists) {
+        auto length = std::filesystem::file_size(path, ec);
+
+        if (ec) {
+            throw io_error("Cannot read summary size", ec.value());
+        }
+
+        if (length < 16) {
+            throw corrupt_error("Incomplete summary header", 0);
+        }
+
+        summary_file_.emplace(path);
+
+        auto entries = summary_file_->read_summary();
+
+        for (const auto& entry : entries) {
+            data_.insert_or_assign(entry.key, location{entry.offset, true});
+
+            cache_insert(entry.key, *entry.value);
+        }
+    }
+
     auto entries = journal_.recover();
 
     for (const auto& entry : entries) {
-        if (entry.value.has_value()) {
-            data_.insert_or_assign(entry.key, entry.offset);
+        if (entry.value) {
+            data_.insert_or_assign(entry.key, location{entry.offset, false});
 
             cache_insert(entry.key, *entry.value);
         } else {
@@ -35,6 +69,8 @@ void logger::restore() {
             cache_remove(entry.key);
         }
     }
+
+    operations_ = entries.size();
 }
 
 std::optional<value_t> logger::record(label_t label, value_t value) {
@@ -44,9 +80,9 @@ std::optional<value_t> logger::record(label_t label, value_t value) {
 
     const auto offset = journal_.size();
 
-    std::map<label_t, std::uint64_t> pending;
+    std::map<label_t, location> pending;
 
-    pending.emplace(label, offset);
+    pending.emplace(label, location{offset, false});
 
     auto prepared = pending.extract(pending.begin());
 
@@ -55,7 +91,7 @@ std::optional<value_t> logger::record(label_t label, value_t value) {
     auto it = data_.find(label);
 
     if (it != data_.end()) {
-        it->second = offset;
+        it->second = location{offset, false};
     } else {
         data_.insert(std::move(prepared));
     }
@@ -65,8 +101,11 @@ std::optional<value_t> logger::record(label_t label, value_t value) {
     try {
         cache_insert(label, value);
     } catch (const std::bad_alloc&) {
-        // Значение уже сохранено на диске.
+        // Значение сохранено в журнале.
     }
+
+    ++operations_;
+    check_compaction();
 
     return previous;
 }
@@ -83,7 +122,19 @@ std::optional<value_t> logger::read(const label_t& label) const {
         return std::nullopt;
     }
 
-    auto value = journal_.read_value(it->second);
+    const auto& loc = it->second;
+
+    value_t value;
+
+    if (loc.from_summary) {
+        if (!summary_file_) {
+            throw corrupt_error("Missing summary file", loc.offset);
+        }
+
+        value = summary_file_->read_value(loc.offset);
+    } else {
+        value = journal_.read_value(loc.offset);
+    }
 
     cache_insert(label, value);
 
@@ -105,6 +156,9 @@ std::optional<value_t> logger::erase(const label_t& label) {
 
     cache_remove(label);
     data_.erase(it);
+
+    ++operations_;
+    check_compaction();
 
     return previous;
 }
@@ -247,5 +301,87 @@ std::size_t logger::cached_count() const noexcept {
 
 bool logger::is_cached(const label_t& key) const {
     return cache_.contains(key);
+}
+void logger::summary() {
+    const auto temp_path = directory_ / "summary.tmp";
+    const auto final_path = directory_ / "summary.bin";
+
+    std::error_code ec;
+
+    std::filesystem::remove(temp_path, ec);
+
+    if (ec) {
+        throw io_error("Cannot remove temporary summary", ec.value());
+    }
+
+    journal temporary(temp_path);
+
+    std::map<label_t, location> new_index;
+
+    for (const auto& [key, loc] : data_) {
+        auto value = read(key);
+
+        if (!value) {
+            throw error("Missing value during summary");
+        }
+
+        auto encoded = journal::encode(key, *value);
+
+        const auto offset = temporary.size();
+
+        temporary.append(encoded);
+
+        new_index.emplace(key, location{offset, true});
+    }
+
+    temporary.sync();
+
+    std::filesystem::rename(temp_path, final_path, ec);
+
+    if (ec) {
+        throw io_error("Cannot publish summary", ec.value());
+    }
+
+    summary_file_ = std::move(temporary);
+    data_.swap(new_index);
+
+    int dir_fd = ::open(directory_.c_str(), O_RDONLY | O_DIRECTORY | O_CLOEXEC);
+
+    if (dir_fd < 0) {
+        throw io_error("Cannot open database directory", errno);
+    }
+
+    int result;
+
+    do {
+        result = ::fsync(dir_fd);
+    } while (result < 0 && errno == EINTR);
+
+    const int saved_errno = errno;
+
+    ::close(dir_fd);
+
+    if (result < 0) {
+        throw io_error("Cannot sync database directory", saved_errno);
+    }
+
+    journal_.reset();
+
+    operations_ = 0;
+}
+
+void logger::compact() {
+    summary();
+}
+
+void logger::check_compaction() {
+    if (operations_ >= compact_threshold) {
+        try {
+            compact();
+        } catch (const io_error&) {
+            // Мутация уже записана в журнал.
+            // Повторная попытка при следующей операции.
+        }
+    }
 }
 } // namespace lablog

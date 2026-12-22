@@ -40,9 +40,12 @@ class journal {
     void append(std::span<const std::uint8_t> data);
 
     void sync();
-    std::vector<journal_entry> recover();
+    std::vector<journal_entry> read_summary();
 
     std::uint64_t size() const;
+    void reset();
+
+    std::vector<journal_entry> recover(bool repair = true);
 
   private:
     int fd_ = -1;
