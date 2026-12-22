@@ -313,7 +313,54 @@ class parser {
         return text;
     }
 
-    node parse_value() {
+    node container(std::size_t depth) {
+        bool table = peek() == '{';
+        char close = table ? '}' : ']';
+
+        advance();
+        space();
+
+        node result = table ? node::make_table() : node(node::list_type{});
+
+        if (accept(close)) {
+            return result;
+        }
+
+        while (true) {
+            if (table) {
+                auto start = pos;
+                auto key = quoted();
+
+                if (result.contains(key)) {
+                    throw syntax_error(start, "Повторяющийся ключ");
+                }
+
+                space();
+
+                if (!accept(':')) {
+                    fail("Ожидалось двоеточие");
+                }
+
+                result.insert(std::move(key), parse_value(depth));
+            } else {
+                result.append(parse_value(depth));
+            }
+
+            space();
+
+            if (accept(close)) {
+                return result;
+            }
+
+            if (!accept(',')) {
+                fail("Ожидалась запятая или конец контейнера");
+            }
+
+            space();
+        }
+    }
+
+    node parse_value(std::size_t depth) {
         space();
 
         switch (peek()) {
@@ -332,6 +379,14 @@ class parser {
         case '"':
             return node(quoted());
 
+        case '[':
+        case '{':
+            if (depth >= limit) {
+                fail("Превышена глубина вложенности");
+            }
+
+            return container(depth + 1);
+
         default:
             if (peek() == '-' || digit(peek())) {
                 return number();
@@ -345,7 +400,7 @@ class parser {
     parser(std::string_view text, std::size_t max_depth) : input(text), limit(max_depth) {}
 
     node run() {
-        node result = parse_value();
+        node result = parse_value(0);
 
         space();
 
