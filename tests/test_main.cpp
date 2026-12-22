@@ -10,17 +10,28 @@ void check(bool condition, const std::string& message) {
 
 void run_checksum_tests();
 void run_logger_tests();
+void run_journal_tests();
+void run_recovery_tests();
 
 int main() {
     try {
         run_checksum_tests();
+
         run_logger_tests();
         std::cout << "Logger tests passed\n";
 
+        run_journal_tests();
+        std::cout << "Journal tests passed\n";
+
+        run_recovery_tests();
+        std::cout << "Recovery tests passed\n";
+
         std::cout << "All tests passed\n";
+
         return 0;
     } catch (const std::exception& e) {
         std::cerr << "Test failed: " << e.what() << '\n';
+
         return 1;
     }
 }
