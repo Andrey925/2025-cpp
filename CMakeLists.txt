@@ -85,6 +85,7 @@ add_executable(unit_tests
         tests/test_boundaries.cpp
         tests/test_physics.cpp
         tests/test_control.cpp
+    tests/test_regions.cpp
         tests/test_parallel.cpp
         tests/test_stop.cpp
         tests/test_failure.cpp
