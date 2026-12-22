@@ -317,6 +317,89 @@ void test_golden_examples() {
     check(normalize("-12") == "-12", "g7");
 }
 
+void test_pretty() {
+    reader r;
+    writer w({true, 2});
+
+    auto value = r.parse(R"({"a":[{},[]]})");
+
+    const std::string expected = "{\n"
+                                 "  \"a\": [\n"
+                                 "    {},\n"
+                                 "    []\n"
+                                 "  ]\n"
+                                 "}\n";
+
+    check(w.dump(value) == expected, "Pretty formatting failed");
+}
+
+void test_round_trip() {
+    reader r;
+
+    auto verify = [&](const std::string& input) {
+        auto value = r.parse(input);
+
+        for (bool pretty : {false, true}) {
+            writer w({pretty, 2});
+
+            auto text = w.dump(value);
+            auto restored = r.parse(text);
+
+            check(restored == value, "Round trip failed: " + input);
+        }
+    };
+
+    for (auto input : {"null",
+                       "true",
+                       "false",
+                       "0",
+                       "-0",
+                       "123",
+                       "-123",
+                       "0.5",
+                       "1e10",
+                       "1E-10",
+                       "1e+3",
+                       "2.50e1",
+                       "[]",
+                       "{}",
+                       "[42]",
+                       R"("\b\f\n\r\t\"\\\/")",
+                       R"("\u0041")",
+                       R"("\uD83D\uDE00")",
+                       R"("A\u0000B\nC")",
+                       " \r\n\t { \n \"a\" \t : \r\n [ 1 , 2 ] } \n"}) {
+        verify(input);
+    }
+
+    for (int depth : {63, 64}) {
+        verify(std::string(depth, '[') + "0" + std::string(depth, ']'));
+    }
+}
+
+void test_writer_escapes() {
+    writer w;
+
+    std::string text(1, '\0');
+
+    text += "\b\f\n\r\t\x1f\"\\/éЯ😀";
+
+    auto result = w.dump(node(text));
+
+    check(result == R"("\u0000\b\f\n\r\t\u001f\"\\/éЯ😀")", "Writer escaping failed");
+}
+
+void test_writer_numbers() {
+    reader r;
+    writer w;
+
+    for (auto input : {"25", "25.0", "2.5e+1"}) {
+        auto value = r.parse(input);
+
+        check(w.dump(value) == "25", "Number formatting failed");
+    }
+}
+
 void run_reader_tests() {
     test_root_types();
     test_numbers();
@@ -347,4 +430,8 @@ void run_reader_tests() {
     test_variant_comments();
     test_table_depth();
     test_golden_examples();
+    test_pretty();
+    test_round_trip();
+    test_writer_escapes();
+    test_writer_numbers();
 }
