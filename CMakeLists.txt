@@ -23,10 +23,12 @@ add_library(jilog STATIC
         src/error.cpp
         src/node.cpp
         src/reader.cpp
+        src/writer.cpp
 
         include/jilog/error.hpp
         include/jilog/node.hpp
         include/jilog/reader.hpp
+        include/jilog/writer.hpp
 )
 
 target_include_directories(jilog PUBLIC
