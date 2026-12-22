@@ -32,7 +32,7 @@ class parser {
 
     void advance() {
         if (end()) {
-            fail("Неожиданный конец документа");
+            fail("ожидался символ");
         }
 
         unsigned c = static_cast<unsigned char>(peek());
@@ -40,7 +40,7 @@ class parser {
 
         if (c >= 128) {
             if (c < 0xc2 || c > 0xf4) {
-                fail("Недопустимый байт UTF-8");
+                fail("недопустим байт UTF-8");
             }
 
             unsigned count = c < 0xe0 ? 1 : c < 0xf0 ? 2 : 3;
@@ -50,7 +50,7 @@ class parser {
                 unsigned b = static_cast<unsigned char>(peek());
 
                 if ((b & 0xc0U) != 0x80) {
-                    fail("Недопустимый символ UTF-8");
+                    fail("недопустим символ UTF-8");
                 }
 
                 cp = (cp << 6U) | (b & 63U);
@@ -59,7 +59,7 @@ class parser {
 
             if ((count == 2 && cp < 2048) || (count == 3 && cp < 65536) || cp > 0x10ffff ||
                 (cp >= 0xd800 && cp <= 0xdfff)) {
-                fail("Недопустимый код UTF-8");
+                fail("недопустим код UTF-8");
             }
         }
 
@@ -95,9 +95,15 @@ class parser {
     }
 
     void literal(std::string_view word) {
+        auto start = pos;
+
         for (char c : word) {
+            if (end()) {
+                fail("ожидался конец литерала");
+            }
+
             if (!accept(c)) {
-                fail("Неверный литерал");
+                throw syntax_error(start, "недопустим литерал");
             }
         }
     }
@@ -108,7 +114,7 @@ class parser {
 
     void digits() {
         if (!digit(peek())) {
-            fail("Ожидалась цифра");
+            fail("ожидался разряд числа");
         }
 
         do {
@@ -125,7 +131,7 @@ class parser {
 
         if (accept('0')) {
             if (digit(peek())) {
-                throw syntax_error(start, "Недопустимый ведущий ноль");
+                throw syntax_error(start, "недопустим ведущий ноль числа");
             }
         } else {
             digits();
@@ -148,7 +154,7 @@ class parser {
             }
 
             if (!digit(peek())) {
-                fail("Ожидалась цифра экспоненты");
+                fail("ожидался разряд экспоненты");
             }
 
             while (digit(peek())) {
@@ -182,13 +188,13 @@ class parser {
                          static_cast<long long>(significant) - (significant < point ? 1 : 0);
 
             if (significant != mantissa_end && order >= 0) {
-                throw syntax_error(start, "Число вне диапазона");
+                throw syntax_error(start, "недопустим литерал числа вне диапазона");
             }
 
             value = negative ? -0.0 : 0.0;
 
         } else if (result.ec != std::errc{} || result.ptr != finish) {
-            throw syntax_error(start, "Неверный формат числа");
+            throw syntax_error(start, "недопустим литерал числа");
         }
 
         if (std::abs(value) < 2.2e-308) {
@@ -232,7 +238,7 @@ class parser {
             } else if (c >= 'A' && c <= 'F') {
                 value += c - 'A' + 10;
             } else {
-                fail("Ожидалась шестнадцатеричная цифра");
+                fail("ожидался шестнадцатеричный разряд");
             }
 
             advance();
@@ -247,7 +253,7 @@ class parser {
         advance();
 
         if (end()) {
-            fail("Ожидался код экранирования");
+            fail("ожидался код экранирования");
         }
 
         constexpr std::string_view names = "\"\\/bfnrt";
@@ -262,20 +268,20 @@ class parser {
         }
 
         if (!accept('u')) {
-            throw syntax_error(start, "Недопустимое экранирование");
+            throw syntax_error(start, "недопустим код экранирования");
         }
 
         unsigned cp = hex4();
 
         if (cp >= 0xd800 && cp <= 0xdfff) {
             if (cp >= 0xdc00 || !accept('\\') || !accept('u')) {
-                throw syntax_error(start, "Одиночный суррогат");
+                throw syntax_error(start, "недопустим одиночный суррогат");
             }
 
             unsigned low = hex4();
 
             if (low < 0xdc00 || low > 0xdfff) {
-                throw syntax_error(start, "Неверная суррогатная пара");
+                throw syntax_error(start, "недопустим второй суррогат");
             }
 
             cp = 0x10000 + (cp - 0xd800) * 1024 + (low - 0xdc00);
@@ -286,18 +292,18 @@ class parser {
 
     std::string quoted() {
         if (!accept('"')) {
-            fail("Ожидалась открывающая кавычка");
+            fail("ожидался ключ в кавычках");
         }
 
         std::string text;
 
         while (!accept('"')) {
             if (end()) {
-                fail("Незакрытая строка");
+                fail("ожидался конец строки в кавычках");
             }
 
             if (static_cast<unsigned char>(peek()) < 32) {
-                fail("Недопустимый управляющий символ");
+                fail("недопустим управляющий символ");
             }
 
             if (peek() == '\\') {
@@ -332,13 +338,13 @@ class parser {
                 auto key = quoted();
 
                 if (result.contains(key)) {
-                    throw syntax_error(start, "Повторяющийся ключ");
+                    throw syntax_error(start, "недопустим повтор ключа");
                 }
 
                 space();
 
                 if (!accept(':')) {
-                    fail("Ожидалось двоеточие");
+                    fail("ожидался разделитель ':'");
                 }
 
                 result.insert(std::move(key), parse_value(depth));
@@ -353,7 +359,7 @@ class parser {
             }
 
             if (!accept(',')) {
-                fail("Ожидалась запятая или конец контейнера");
+                fail("ожидался разделитель или конец контейнера");
             }
 
             space();
@@ -382,7 +388,7 @@ class parser {
         case '[':
         case '{':
             if (depth >= limit) {
-                fail("Превышена глубина вложенности");
+                fail("недопустим уровень вложенности контейнера");
             }
 
             return container(depth + 1);
@@ -392,7 +398,7 @@ class parser {
                 return number();
             }
 
-            fail("Ожидалось значение");
+            fail("ожидался узел ЖИ-1");
         }
     }
 
@@ -405,7 +411,7 @@ class parser {
         space();
 
         if (!end()) {
-            fail("Лишние символы после значения");
+            fail("недопустим символ после значения");
         }
 
         return result;
@@ -423,12 +429,12 @@ node reader::parse_stream(std::istream& input) const {
 
     try {
         if (input.fail() && !input.eof()) {
-            throw syntax_error({}, "Ошибка входного потока");
+            throw syntax_error({}, "недопустим поток ввода");
         }
 
         text.assign(std::istreambuf_iterator<char>(input), std::istreambuf_iterator<char>());
     } catch (const std::ios_base::failure&) {
-        throw syntax_error({}, "Ошибка чтения потока");
+        throw syntax_error({}, "недопустим поток ввода");
     }
 
     return parse(text);
