@@ -9,10 +9,13 @@ void check(bool condition, const std::string& message) {
 }
 
 void run_checksum_tests();
+void run_logger_tests();
 
 int main() {
     try {
         run_checksum_tests();
+        run_logger_tests();
+        std::cout << "Logger tests passed\n";
 
         std::cout << "All tests passed\n";
         return 0;

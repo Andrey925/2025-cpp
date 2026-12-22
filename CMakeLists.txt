@@ -43,6 +43,12 @@ enable_testing()
 add_executable(unit_tests
         tests/test_main.cpp
         tests/test_checksum.cpp
+        tests/test_logger.cpp
+        tests/test_journal.cpp
+        tests/test_cache.cpp
+        tests/test_recovery.cpp
+        tests/test_model.cpp
+        tests/test_crash.cpp
 )
 
 target_link_libraries(unit_tests PRIVATE lablog)
