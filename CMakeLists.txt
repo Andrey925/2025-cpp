@@ -22,10 +22,12 @@ endif()
 add_library(lablog STATIC
         src/checksum.cpp
         src/journal.cpp
+        src/lablog.cpp
 
         include/lablog/checksum.hpp
         include/lablog/error.hpp
         include/lablog/journal.hpp
+        include/lablog/lablog.hpp
 )
 
 target_include_directories(lablog PUBLIC
@@ -50,3 +52,10 @@ target_compile_options(unit_tests PRIVATE
 )
 
 add_test(NAME unit_tests COMMAND unit_tests)
+add_executable(lablog_demo examples/demo.cpp)
+
+target_link_libraries(lablog_demo PRIVATE lablog)
+
+target_compile_options(lablog_demo PRIVATE
+        -Wall -Wextra -Wpedantic
+)
